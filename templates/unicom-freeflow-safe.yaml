@@ -1,0 +1,213 @@
+# CMFA Clean - 本机免流安全模板（无远程控制口 / 无局域网暴露 / 防跳点）
+# 说明：
+#   1. external-controller 未开启（CMFA 通过本地 JNI 通信，无需开放 TCP 端口）。
+#   2. allow-lan: false，避免在公共 Wi-Fi/热点下被他人蹭网。
+#   3. ipv6: false + 拦截 QUIC(UDP 443) 与 STUN(3478/5349/19302)，尽量减少跳点。
+#   4. 所有免流直连节点均来自公开代理列表，随时可能失效；使用前请先用联通 App 小流量核对是否扣定向！
+
+mixed-port: 7890
+allow-lan: false
+bind-address: "127.0.0.1"
+mode: rule
+log-level: info
+ipv6: false
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: strict
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+sniffer:
+  enable: true
+  sniff:
+    HTTP:
+      ports: [80, 8080-8880]
+    TLS:
+      ports: [443, 8443]
+    QUIC:
+      ports: [443, 8443]
+
+dns:
+  enable: true
+  listen: 127.0.0.1:1053
+  ipv6: false
+  respect-rules: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "+.lan"
+    - "+.local"
+    - "localhost.ptlogin2.qq.com"
+    - "connect.rom.miui.com"
+    - "+.msftconnecttest.com"
+    - "+.msftncsi.com"
+  nameserver:
+    - https://223.5.5.5/dns-query
+    - https://1.12.12.12/dns-query
+  proxy-server-nameserver:
+    - https://1.12.12.12/dns-query
+  direct-nameserver:
+    - https://223.5.5.5/dns-query
+
+# ==========================================================
+# 节点定义（公共直连代理节点，优先把联通节点放在前面）
+# 你也可以在下面「自定义节点 / 链式落地」区块粘贴自己的 VMess/VLESS
+# ==========================================================
+proxies:
+  - { name: 直连出口, type: direct }
+
+  # ---------- 百度直连（Host + X-T5-Auth） ----------
+  - { name: 百度/保定联通A, type: http, server: 110.242.70.68, port: 443, udp: false, headers: { Host: "153.3.236.22:443", X-T5-Auth: "683556433" } }
+  - { name: 百度/保定联通C, type: http, server: 110.242.70.69, port: 443, udp: false, headers: { Host: "153.3.236.22:443", X-T5-Auth: "683556433" } }
+  - { name: 百度/南京联通A, type: http, server: 153.3.237.117, port: 443, udp: false, headers: { Host: "153.3.236.22:443", X-T5-Auth: "683556433" } }
+  - { name: 百度/苏州联通A, type: http, server: 157.0.146.158, port: 443, udp: false, headers: { Host: "153.3.236.22:443", X-T5-Auth: "683556433" } }
+  - { name: 百度/北京D,     type: http, server: 39.156.69.198, port: 443, udp: false, headers: { Host: "153.3.236.22:443", X-T5-Auth: "683556433" } }
+  - { name: 百度/南京电信A, type: http, server: 180.101.50.208, port: 443, udp: false, headers: { Host: "153.3.236.22:443", X-T5-Auth: "683556433" } }
+  - { name: 百度/广州电信A, type: http, server: 14.215.182.75, port: 443, udp: false, headers: { Host: "153.3.236.22:443", X-T5-Auth: "683556433" } }
+  - { name: 百度/域名A,     type: http, server: cloudnproxy.n.shifen.com, port: 443, udp: false, headers: { Host: "153.3.236.22:443", X-T5-Auth: "683556433" } }
+  - { name: 百度/域名B,     type: http, server: cloudnproxy.baidu.com, port: 443, udp: false, headers: { Host: "153.3.236.22:443", X-T5-Auth: "683556433" } }
+
+  # ---------- 钉钉直连（path: "@tms.dingtalk.com" + del-host） ----------
+  - { name: 钉钉/保定联通A, type: http, server: 110.242.70.68, port: 443, path: "@tms.dingtalk.com", del-host: true, udp: false }
+  - { name: 钉钉/保定联通B, type: http, server: 110.242.70.69, port: 443, path: "@tms.dingtalk.com", del-host: true, udp: false }
+  - { name: 钉钉/南京联通A, type: http, server: 153.3.237.117, port: 443, path: "@tms.dingtalk.com", del-host: true, udp: false }
+  - { name: 钉钉/苏州联通A, type: http, server: 157.0.146.158, port: 443, path: "@tms.dingtalk.com", del-host: true, udp: false }
+  - { name: 钉钉/南京电信A, type: http, server: 180.101.50.208, port: 443, path: "@tms.dingtalk.com", del-host: true, udp: false }
+  - { name: 钉钉/广州电信A, type: http, server: 14.215.182.75, port: 443, path: "@tms.dingtalk.com", del-host: true, udp: false }
+  - { name: 钉钉/域名A,     type: http, server: cloudnproxy.n.shifen.com, port: 443, path: "@tms.dingtalk.com", del-host: true, udp: false }
+
+  # ---------- 钉钉Tiny（path: "@gw.alicdn.com" + del-host） ----------
+  - { name: 钉钉Tiny/保定联通A, type: http, server: 110.242.70.68, port: 443, path: "@gw.alicdn.com", del-host: true, udp: false }
+  - { name: 钉钉Tiny/南京联通A, type: http, server: 153.3.237.117, port: 443, path: "@gw.alicdn.com", del-host: true, udp: false }
+  - { name: 钉钉Tiny/苏州联通A, type: http, server: 157.0.146.158, port: 443, path: "@gw.alicdn.com", del-host: true, udp: false }
+  - { name: 钉钉Tiny/北京D,     type: http, server: 39.156.69.198, port: 443, path: "@gw.alicdn.com", del-host: true, udp: false }
+
+  # ---------- 彩信直连（path: "@mmsc.vnet.mobi" + del-host） ----------
+  - { name: 彩信/保定联通A, type: http, server: 110.242.70.68, port: 443, path: "@mmsc.vnet.mobi", del-host: true, udp: false }
+  - { name: 彩信/南京联通A, type: http, server: 153.3.237.117, port: 443, path: "@mmsc.vnet.mobi", del-host: true, udp: false }
+  - { name: 彩信/苏州联通A, type: http, server: 157.0.146.158, port: 443, path: "@mmsc.vnet.mobi", del-host: true, udp: false }
+  - { name: 彩信/北京D,     type: http, server: 39.156.69.198, port: 443, path: "@mmsc.vnet.mobi", del-host: true, udp: false }
+
+  # ---------- 三爱直连（path: "@ltetp.tv189.com" + del-host） ----------
+  - { name: 三爱/广州联通A, type: http, server: 163.177.17.189, port: 443, path: "@ltetp.tv189.com", del-host: true, udp: false }
+  - { name: 三爱/北京D,     type: http, server: 39.156.69.198, port: 443, path: "@ltetp.tv189.com", del-host: true, udp: false }
+  - { name: 三爱/南京电信A, type: http, server: 180.101.50.208, port: 443, path: "@ltetp.tv189.com", del-host: true, udp: false }
+
+  # ---------- 示例：自定义定向域名混淆（把下面的域名改成你联通定向包域名） ----------
+  - name: 自定义混淆/联通A
+    type: http
+    server: 153.3.237.117
+    port: 443
+    path: "@tms.dingtalk.com"
+    del-host: true
+    udp: false
+
+  # ---------- 示例：链式代理落地节点（取消注释并填入你自己的节点即可） ----------
+  # - name: 我的落地节点
+  #   type: vless
+  #   server: your-server.example.com
+  #   port: 443
+  #   uuid: 00000000-0000-0000-0000-000000000000
+  #   network: ws
+  #   tls: true
+  #   dialer-proxy: 链式前置
+
+proxy-groups:
+  - name: 整机出口
+    type: select
+    proxies:
+      - 百度直连
+      - 钉钉直连
+      - 钉钉Tiny
+      - 彩信直连
+      - 三爱直连
+      - 自定义混淆
+      - 直连出口
+      # 如需链式模式，可把下面取消注释并切换到「我的落地节点」
+      # - 我的落地节点
+
+  - name: 链式前置
+    type: select
+    proxies:
+      - 百度直连
+      - 钉钉直连
+      - 钉钉Tiny
+      - 彩信直连
+      - 三爱直连
+      - 自定义混淆
+
+  - name: 百度直连
+    type: select
+    proxies:
+      - 百度/保定联通A
+      - 百度/保定联通C
+      - 百度/南京联通A
+      - 百度/苏州联通A
+      - 百度/北京D
+      - 百度/南京电信A
+      - 百度/广州电信A
+      - 百度/域名A
+      - 百度/域名B
+
+  - name: 钉钉直连
+    type: select
+    proxies:
+      - 钉钉/保定联通A
+      - 钉钉/保定联通B
+      - 钉钉/南京联通A
+      - 钉钉/苏州联通A
+      - 钉钉/南京电信A
+      - 钉钉/广州电信A
+      - 钉钉/域名A
+
+  - name: 钉钉Tiny
+    type: select
+    proxies:
+      - 钉钉Tiny/保定联通A
+      - 钉钉Tiny/南京联通A
+      - 钉钉Tiny/苏州联通A
+      - 钉钉Tiny/北京D
+
+  - name: 彩信直连
+    type: select
+    proxies:
+      - 彩信/保定联通A
+      - 彩信/南京联通A
+      - 彩信/苏州联通A
+      - 彩信/北京D
+
+  - name: 三爱直连
+    type: select
+    proxies:
+      - 三爱/广州联通A
+      - 三爱/北京D
+      - 三爱/南京电信A
+
+  - name: 自定义混淆
+    type: select
+    proxies:
+      - 自定义混淆/联通A
+
+  - name: 广告拦截
+    type: select
+    proxies:
+      - PASS
+      - REJECT
+
+rules:
+  # 防跳点：拦截 QUIC (UDP 443) 与常见 STUN/WebRTC 端口，强制回落 TCP 走直连代理
+  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,5349)),REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT
+  # 私有/局域网直连
+  - GEOIP,LAN,直连出口,no-resolve
+  # 广告过滤（默认 PASS，可在代理页改为 REJECT）
+  - GEOSITE,category-ads-all,广告拦截
+  # 大陆及兜底走整机出口（免流直连节点均 udp: false，未匹配的 UDP 直接拒绝防偷跑通用流量）
+  - AND,((NETWORK,UDP),(NOT,((DST-PORT,53)))),REJECT
+  - GEOSITE,cn,整机出口
+  - GEOIP,CN,整机出口,no-resolve
+  - MATCH,整机出口
