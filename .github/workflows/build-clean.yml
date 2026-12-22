@@ -1,0 +1,121 @@
+name: Build Clean CMFA APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish APKs to GitHub Releases for easy phone download'
+        type: boolean
+        default: true
+  push:
+    branches:
+      - main
+    paths:
+      - 'patches/**'
+      - '.github/workflows/build-clean.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Checkout submodules
+        run: git submodule update --init --recursive --force
+
+      - name: Apply audited mihomo HTTP free-flow patch
+        run: |
+          cd core/src/foss/golang/clash
+          patch --forward --batch --verbose -p 1 < "$GITHUB_WORKSPACE/patches/mihomo-http-freeflow.patch"
+          echo "=== Verifying patched adapter/outbound/http.go diff ==="
+          git diff adapter/outbound/http.go
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Setup Go
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
+        with:
+          go-download-base-url: 'https://github.com/MetaCubeX/go/releases/download/build'
+          go-version: '1.26'
+
+      - name: Apply Go runtime patches
+        run: |
+          cd $(go env GOROOT)
+          for p in $GITHUB_WORKSPACE/.github/patch/*.patch; do patch --verbose -p 1 < "$p"; done
+
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+
+      - name: Update CA
+        run: |
+          sudo apt-get update && sudo apt-get install -y ca-certificates
+          sudo update-ca-certificates
+          cp -f /etc/ssl/certs/ca-certificates.crt core/src/foss/golang/clash/component/ca/ca-certificates.crt
+
+      - name: Build Meta Release APK (signed with debug key if no secret keystore)
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_B64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > release.keystore
+            echo "keystore.password=${{ secrets.SIGNING_STORE_PASSWORD }}" > signing.properties
+            echo "key.alias=${{ secrets.SIGNING_KEY_ALIAS }}" >> signing.properties
+            echo "key.password=${{ secrets.SIGNING_KEY_PASSWORD }}" >> signing.properties
+          fi
+          ./gradlew --no-daemon app:assembleMetaRelease
+
+      - name: Upload arm64-v8a APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: CMFA-Clean-arm64-v8a
+          path: app/build/outputs/apk/meta/release/*-arm64-v8a-*.apk
+
+      - name: Upload universal APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: CMFA-Clean-universal
+          path: app/build/outputs/apk/meta/release/*-universal-*.apk
+
+      - name: Prepare release files
+        if: github.event_name != 'workflow_dispatch' || inputs.create_release
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/meta/release/*-arm64-v8a-*.apk dist/
+          cp app/build/outputs/apk/meta/release/*-universal-*.apk dist/
+          cp templates/*.yaml dist/
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'workflow_dispatch' || inputs.create_release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: clean-v2.11.38
+          name: "CMFA Clean v2.11.38 (With-At / del-host)"
+          body: |
+            自编译纯净版 ClashMetaForAndroid（基于官方 `MetaCubeX/ClashMetaForAndroid` + 官方 `MetaCubeX/mihomo`）。
+
+            ### 安全特性
+            - 100% 开源源码构建，无任何第三方预编译闭源二进制
+            - 无 Root CGI 执行桥、无 `0.0.0.0:9091` 无密码控制口、无 `flow.mxzu.net` 明文接口
+            - 无无障碍权限、无无线调试 ADB 权限
+            - 内核仅打 1 个 60 行可审计补丁：`patches/mihomo-http-freeflow.patch`（支持 `path: "@域名"`、`del-host`/`del_host`、`With-At`、`Baidu-Direct`）
+
+            ### 下载说明
+            - 大多数手机下载 `*-arm64-v8a-release.apk`（体积更小）
+            - 同时提供 `unicom-freeflow-safe.yaml`（本机免流模板）与 `unicom-hotspot-safe.yaml`（简易热点代理模板，端口 `7890`）
+          files: dist/*
