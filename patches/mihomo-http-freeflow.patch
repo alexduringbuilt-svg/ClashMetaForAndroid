@@ -1,0 +1,70 @@
+--- a/adapter/outbound/http.go
++++ b/adapter/outbound/http.go
+@@ -8,6 +8,7 @@
+ 	"fmt"
+ 	"net"
+ 	"strconv"
++	"strings"
+ 
+ 	N "github.com/metacubex/mihomo/common/net"
+ 	"github.com/metacubex/mihomo/component/ca"
+@@ -40,6 +41,11 @@
+ 	Certificate    string            `proxy:"certificate,omitempty"`
+ 	PrivateKey     string            `proxy:"private-key,omitempty"`
+ 	Headers        map[string]string `proxy:"headers,omitempty"`
++	// Path is appended to the CONNECT target (e.g. path: "@example.com" -> "CONNECT target:443@example.com HTTP/1.1").
++	Path string `proxy:"path,omitempty"`
++	// DelHost omits default Host (and default User-Agent if unset). No-op if a custom Host header is provided.
++	// Both "del-host" and "del_host" work via mihomo's decoder KeyReplacer.
++	DelHost bool `proxy:"del-host,omitempty"`
+ }
+ 
+ // StreamConnContext implements C.ProxyAdapter
+@@ -95,15 +101,45 @@
+ 	}
+ 
+ 	addr := metadata.RemoteAddress()
+-	HeaderString := "CONNECT " + addr + " HTTP/1.1\r\n"
++	connectTarget := addr
++	if h.option.Path != "" {
++		connectTarget = addr + h.option.Path
++	}
++	HeaderString := "CONNECT " + connectTarget + " HTTP/1.1\r\n"
+ 	tempHeaders := map[string]string{
+ 		"Host":             addr,
+ 		"User-Agent":       "Go-http-client/1.1",
+ 		"Proxy-Connection": "Keep-Alive",
+ 	}
+ 
++	customHost := false
++	customUA := false
+ 	for key, value := range h.option.Headers {
+-		tempHeaders[key] = value
++		switch {
++		case strings.EqualFold(key, "With-At") && value != "":
++			if h.option.Path == "" {
++				HeaderString = "CONNECT " + addr + "@" + value + " HTTP/1.1\r\n"
++			}
++		case strings.EqualFold(key, "Baidu-Direct") && value == "true":
++			if h.option.Path == "" {
++				HeaderString = "CONNECT " + addr + "HTTP/1.1\r\n"
++			}
++		default:
++			if strings.EqualFold(key, "Host") {
++				customHost = true
++			}
++			if strings.EqualFold(key, "User-Agent") {
++				customUA = true
++			}
++			tempHeaders[key] = value
++		}
++	}
++
++	if h.option.DelHost && !customHost {
++		delete(tempHeaders, "Host")
++		if !customUA {
++			delete(tempHeaders, "User-Agent")
++		}
+ 	}
+ 
+ 	if h.user != "" && h.pass != "" {
